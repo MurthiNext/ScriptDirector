@@ -27,8 +27,8 @@
 
 ### 依赖
 - Python 3.9+, 3.12.10-
-- NVIDIA CUDA Toolkit 12.9 （若使用 CUDA 计算）
-- ffmpeg（处理视频文件时需要，见下方[注意事项](#注意事项)）
+- NVIDIA CUDA Toolkit 12.9（若使用 CUDA 计算）
+- ffmpeg（需在系统 PATH 中）
 - 第三方 Python 库（见 `requirements.txt`）
 
 ### 安装步骤
