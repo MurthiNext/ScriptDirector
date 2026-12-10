@@ -2,7 +2,7 @@ __pycache__
 build
 dist
 misc
-*-venv
+*venv*
 *.old
 faster-whisper-large-v3
 faster-whisper-large-v3-turbo

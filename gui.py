@@ -15,66 +15,98 @@ from main_logger import setup_logging, logger
 
 log_queue = multiprocessing.Queue()
 progress_queue = multiprocessing.Queue()
-cmd_queue = queue.Queue()          # 主线程 -> 工作线程：启动命令
-result_queue = queue.Queue()       # 工作线程 -> 主线程：执行结果
+cmd_queue = queue.Queue()  # 主线程 -> 工作线程：启动命令
+result_queue = queue.Queue()  # 工作线程 -> 主线程：执行结果
+
 
 def format_log_record(record: logging.LogRecord) -> str:
-    formatter = logging.Formatter('[%(asctime)s] [%(levelname)s] %(message)s')
+    formatter = logging.Formatter("[%(asctime)s] [%(levelname)s] %(message)s")
     return formatter.format(record)
 
-def open_file_dialog(file_type: str, initialdir: str = '') -> str:
+
+def open_file_dialog(file_type: str, initialdir: str = "") -> str:
     root = tk.Tk()
     root.withdraw()
-    if file_type == 'audio':
+    if file_type == "audio":
         path = filedialog.askopenfilename(
             title="选择音频或视频文件",
             initialdir=initialdir,
             filetypes=[
-                ("媒体文件", "*.wav *.mp3 *.flac *.m4a *.ogg *.aac *.mp4 *.mkv *.avi *.mov *.webm"),
+                (
+                    "媒体文件",
+                    "*.wav *.mp3 *.flac *.m4a *.ogg *.aac *.mp4 *.mkv *.avi *.mov *.webm",
+                ),
                 ("音频文件", "*.wav *.mp3 *.flac *.m4a *.ogg *.aac"),
-                ("视频文件", "*.mp4 *.mkv *.avi *.mov *.webm *.ts *.flv")
-            ]
+                ("视频文件", "*.mp4 *.mkv *.avi *.mov *.webm *.ts *.flv"),
+            ],
         )
-    elif file_type == 'script':
+    elif file_type == "script":
         path = filedialog.askopenfilename(
             title="选择台本文件",
             initialdir=initialdir,
-            filetypes=[("文本文件", "*.txt")]
+            filetypes=[("文本文件", "*.txt")],
         )
-    elif file_type == 'subtitle':
+    elif file_type == "subtitle":
         path = filedialog.askopenfilename(
             title="选择已有字幕文件",
             initialdir=initialdir,
-            filetypes=[("字幕文件", "*.srt *.lrc")]
+            filetypes=[("字幕文件", "*.srt *.lrc")],
         )
-    elif file_type == 'model':
-        path = filedialog.askdirectory(
-            title="选择模型文件夹",
-            initialdir=initialdir
-        )
+    elif file_type == "model":
+        path = filedialog.askdirectory(title="选择模型文件夹", initialdir=initialdir)
     else:
-        path = ''
+        path = ""
     root.destroy()
     return path
 
-def processing_thread(app: 'App') -> None:
+
+def processing_thread(app: "App") -> None:
     # 日志队列的处理完全由主进程的 check_queues 负责。
     while not app.stop_event.is_set():
         try:
             msg = cmd_queue.get(timeout=0.5)
-            if msg[0] == 'start':
+            if msg[0] == "start":
                 # 根据消息长度判断模式：长度为 11 是听写模式，长度为 12 是只对齐模式。
                 if len(msg) == 11:  # 听写模式
-                    (_, audio, script, name, output_format, preprocess, model_path, language, device, compute_type, short_sentences) = msg
+                    (
+                        _,
+                        audio,
+                        script,
+                        name,
+                        output_format,
+                        preprocess,
+                        model_path,
+                        language,
+                        device,
+                        compute_type,
+                        short_sentences,
+                    ) = msg
                     subtitle_path = None
                 else:  # 只对齐模式（长度为12）
-                    (_, audio, script, name, output_format, preprocess, model_path, language, device, compute_type, short_sentences, subtitle_path) = msg
+                    (
+                        _,
+                        audio,
+                        script,
+                        name,
+                        output_format,
+                        preprocess,
+                        model_path,
+                        language,
+                        device,
+                        compute_type,
+                        short_sentences,
+                        subtitle_path,
+                    ) = msg
 
                 try:
                     if subtitle_path:
                         # 只对齐模式
                         audio_dir = os.path.dirname(subtitle_path)
-                        base = name if name else os.path.splitext(os.path.basename(subtitle_path))[0]
+                        base = (
+                            name
+                            if name
+                            else os.path.splitext(os.path.basename(subtitle_path))[0]
+                        )
                         output_path = os.path.join(audio_dir, f"{base}.{output_format}")
                         align_it(
                             script_path=script,
@@ -83,13 +115,17 @@ def processing_thread(app: 'App') -> None:
                             output_format=output_format,
                             preprocess=preprocess,
                             short_sentences=short_sentences,
-                            config_path=app.config_path
+                            config_path=app.config_path,
                         )
-                        result_queue.put(('success', output_path))
+                        result_queue.put(("success", output_path))
                     else:
                         # 听写模式（原有逻辑）
                         audio_dir = os.path.dirname(audio)
-                        base = name if name else os.path.splitext(os.path.basename(audio))[0]
+                        base = (
+                            name
+                            if name
+                            else os.path.splitext(os.path.basename(audio))[0]
+                        )
                         output_path = os.path.join(audio_dir, f"{base}.{output_format}")
 
                         direct_it(
@@ -104,22 +140,24 @@ def processing_thread(app: 'App') -> None:
                             preprocess=preprocess,
                             progress_queue=progress_queue,
                             short_sentences=short_sentences,
-                            verbose=None
+                            verbose=None,
                         )
-                        result_queue.put(('success', output_path))
+                        result_queue.put(("success", output_path))
                 except Exception as e:
-                    result_queue.put(('error', str(e)))
+                    result_queue.put(("error", str(e)))
         except queue.Empty:
             continue
 
+
 class ToolTip:
     """简单的悬浮提示框，用于显示帮助信息"""
+
     def __init__(self, widget: tk.Widget, text: str) -> None:
         self.widget = widget
         self.text = text
         self.tip_window = None
-        self.widget.bind('<Enter>', self.enter)
-        self.widget.bind('<Leave>', self.leave)
+        self.widget.bind("<Enter>", self.enter)
+        self.widget.bind("<Leave>", self.leave)
 
     def enter(self, event: Optional[tk.Event] = None) -> None:
         x, y, _, _ = self.widget.bbox("insert")
@@ -128,15 +166,22 @@ class ToolTip:
         self.tip_window = tw = tk.Toplevel(self.widget)
         tw.wm_overrideredirect(True)
         tw.wm_geometry(f"+{x}+{y}")
-        label = tk.Label(tw, text=self.text, justify=tk.LEFT,
-                         background="#ffffe0", relief=tk.SOLID, borderwidth=1,
-                         font=("Microsoft YaHei", 10))
+        label = tk.Label(
+            tw,
+            text=self.text,
+            justify=tk.LEFT,
+            background="#ffffe0",
+            relief=tk.SOLID,
+            borderwidth=1,
+            font=("Microsoft YaHei", 10),
+        )
         label.pack()
 
     def leave(self, event: Optional[tk.Event] = None) -> None:
         if self.tip_window:
             self.tip_window.destroy()
             self.tip_window = None
+
 
 class App(ctk.CTk):
     def __init__(self) -> None:
@@ -145,14 +190,20 @@ class App(ctk.CTk):
         self.geometry("1400x700")
         self.resizable(False, False)
 
-        self.config_path = os.path.abspath('config.ini')
-        self.log_path = os.path.abspath('log.log')
+        self.config_path = os.path.abspath("config.ini")
+        self.log_path = os.path.abspath("log.log")
 
         # 配置日志：输出到文件（log.log）和队列（供 GUI 显示），不输出到终端
-        setup_logging(console=False, file=False, log_queue=log_queue, log_file=self.log_path, clear_existing=True)
+        setup_logging(
+            console=False,
+            file=False,
+            log_queue=log_queue,
+            log_file=self.log_path,
+            clear_existing=True,
+        )
 
         # 启动时清空日志
-        with open(self.log_path, 'w', encoding='utf-8') as f:
+        with open(self.log_path, "w", encoding="utf-8") as f:
             pass
 
         ctk.set_appearance_mode("dark")
@@ -167,58 +218,98 @@ class App(ctk.CTk):
         self.stop_event = threading.Event()
 
         # 使用 grid 布局，明确控制左右比例
-        self.grid_columnconfigure(0, weight=0, minsize=500)   # 左列固定最小宽度 500
-        self.grid_columnconfigure(1, weight=1)                # 右列可扩展
+        self.grid_columnconfigure(0, weight=0, minsize=500)  # 左列固定最小宽度 500
+        self.grid_columnconfigure(1, weight=1)  # 右列可扩展
         self.grid_rowconfigure(0, weight=1)
 
         # 左侧框架
         self.left_frame = ctk.CTkFrame(self)
         self.left_frame.grid(row=0, column=0, sticky="nsew", padx=10, pady=10)
-        self.left_frame.grid_propagate(False)   # 不自动缩放
-        self.left_frame.configure(width=500)    # 明确宽度
+        self.left_frame.grid_propagate(False)  # 不自动缩放
+        self.left_frame.configure(width=500)  # 明确宽度
 
         # 右侧框架
         self.right_frame = ctk.CTkFrame(self)
         self.right_frame.grid(row=0, column=1, sticky="nsew", padx=10, pady=10)
-        self.right_frame.grid_propagate(True)   # 允许扩展
+        self.right_frame.grid_propagate(True)  # 允许扩展
 
         # ---------- 左侧配置区域 ----------
         # 使用网格布局，列权重设置
-        self.left_frame.grid_columnconfigure(0, weight=0)   # 标签列
-        self.left_frame.grid_columnconfigure(1, weight=1)   # 输入框列
-        self.left_frame.grid_columnconfigure(2, weight=0)   # 按钮列
+        self.left_frame.grid_columnconfigure(0, weight=0)  # 标签列
+        self.left_frame.grid_columnconfigure(1, weight=1)  # 输入框列
+        self.left_frame.grid_columnconfigure(2, weight=0)  # 按钮列
 
         row = 0
 
         # 模型路径
-        self.model_label = ctk.CTkLabel(self.left_frame, text="模型路径：", anchor="e", width=100, font=self.default_font)
+        self.model_label = ctk.CTkLabel(
+            self.left_frame,
+            text="模型路径：",
+            anchor="e",
+            width=100,
+            font=self.default_font,
+        )
         self.model_label.grid(row=row, column=0, padx=5, pady=5, sticky="e")
         self.model_entry = ctk.CTkEntry(self.left_frame, font=self.default_font)
         self.model_entry.grid(row=row, column=1, padx=5, pady=5, sticky="ew")
-        self.model_btn = ctk.CTkButton(self.left_frame, text="浏览", width=80, font=self.button_font, command=self.browse_model)
+        self.model_btn = ctk.CTkButton(
+            self.left_frame,
+            text="浏览",
+            width=80,
+            font=self.button_font,
+            command=self.browse_model,
+        )
         self.model_btn.grid(row=row, column=2, padx=5, pady=5)
         row += 1
 
         # 语言代码
-        self.lang_label = ctk.CTkLabel(self.left_frame, text="语言代码：", anchor="e", width=100, font=self.default_font)
+        self.lang_label = ctk.CTkLabel(
+            self.left_frame,
+            text="语言代码：",
+            anchor="e",
+            width=100,
+            font=self.default_font,
+        )
         self.lang_label.grid(row=row, column=0, padx=5, pady=5, sticky="e")
-        self.lang_combo = ctk.CTkOptionMenu(self.left_frame, values=["ja", "zh", "en", "ko", "fr", "de", "ru", "es"], font=self.default_font)
+        self.lang_combo = ctk.CTkOptionMenu(
+            self.left_frame,
+            values=["ja", "zh", "en", "ko", "fr", "de", "ru", "es"],
+            font=self.default_font,
+        )
         self.lang_combo.grid(row=row, column=1, padx=5, pady=5, sticky="w")
         self.lang_combo.set("ja")
         row += 1
 
         # 设备类型
-        self.device_label = ctk.CTkLabel(self.left_frame, text="设备类型：", anchor="e", width=100, font=self.default_font)
+        self.device_label = ctk.CTkLabel(
+            self.left_frame,
+            text="设备类型：",
+            anchor="e",
+            width=100,
+            font=self.default_font,
+        )
         self.device_label.grid(row=row, column=0, padx=5, pady=5, sticky="e")
-        self.device_combo = ctk.CTkOptionMenu(self.left_frame, values=["cuda", "cpu"], font=self.default_font)
+        self.device_combo = ctk.CTkOptionMenu(
+            self.left_frame, values=["cuda", "cpu"], font=self.default_font
+        )
         self.device_combo.grid(row=row, column=1, padx=5, pady=5, sticky="w")
         self.device_combo.set("cuda")
         row += 1
 
         # 计算类型
-        self.compute_label = ctk.CTkLabel(self.left_frame, text="计算类型：", anchor="e", width=100, font=self.default_font)
+        self.compute_label = ctk.CTkLabel(
+            self.left_frame,
+            text="计算类型：",
+            anchor="e",
+            width=100,
+            font=self.default_font,
+        )
         self.compute_label.grid(row=row, column=0, padx=5, pady=5, sticky="e")
-        self.compute_combo = ctk.CTkOptionMenu(self.left_frame, values=["float16", "int8_float16", "int8", "float32"], font=self.default_font)
+        self.compute_combo = ctk.CTkOptionMenu(
+            self.left_frame,
+            values=["float16", "int8_float16", "int8", "float32"],
+            font=self.default_font,
+        )
         self.compute_combo.grid(row=row, column=1, padx=5, pady=5, sticky="w")
         self.compute_combo.set("float16")
         row += 1
@@ -229,20 +320,44 @@ class App(ctk.CTk):
         row += 1
 
         # 音频/视频文件
-        self.audio_label = ctk.CTkLabel(self.left_frame, text="音频/视频：", anchor="e", width=100, font=self.default_font)
+        self.audio_label = ctk.CTkLabel(
+            self.left_frame,
+            text="音频/视频：",
+            anchor="e",
+            width=100,
+            font=self.default_font,
+        )
         self.audio_label.grid(row=row, column=0, padx=5, pady=5, sticky="e")
         self.audio_entry = ctk.CTkEntry(self.left_frame, font=self.default_font)
         self.audio_entry.grid(row=row, column=1, padx=5, pady=5, sticky="ew")
-        self.audio_btn = ctk.CTkButton(self.left_frame, text="浏览", width=80, font=self.button_font, command=self.browse_audio)
+        self.audio_btn = ctk.CTkButton(
+            self.left_frame,
+            text="浏览",
+            width=80,
+            font=self.button_font,
+            command=self.browse_audio,
+        )
         self.audio_btn.grid(row=row, column=2, padx=5, pady=5)
         row += 1
 
         # 台本文件
-        self.script_label = ctk.CTkLabel(self.left_frame, text="台本文件：", anchor="e", width=100, font=self.default_font)
+        self.script_label = ctk.CTkLabel(
+            self.left_frame,
+            text="台本文件：",
+            anchor="e",
+            width=100,
+            font=self.default_font,
+        )
         self.script_label.grid(row=row, column=0, padx=5, pady=5, sticky="e")
         self.script_entry = ctk.CTkEntry(self.left_frame, font=self.default_font)
         self.script_entry.grid(row=row, column=1, padx=5, pady=5, sticky="ew")
-        self.script_btn = ctk.CTkButton(self.left_frame, text="浏览", width=80, font=self.button_font, command=self.browse_script)
+        self.script_btn = ctk.CTkButton(
+            self.left_frame,
+            text="浏览",
+            width=80,
+            font=self.button_font,
+            command=self.browse_script,
+        )
         self.script_btn.grid(row=row, column=2, padx=5, pady=5)
         row += 1
 
@@ -250,15 +365,33 @@ class App(ctk.CTk):
         subtitle_label_frame = ctk.CTkFrame(self.left_frame, fg_color="transparent")
         subtitle_label_frame.grid(row=row, column=0, padx=5, pady=5, sticky="e")
         # 问号标签
-        self.help_icon = ctk.CTkLabel(subtitle_label_frame, text="❔", font=self.default_font, cursor="hand2", width=20)
+        self.help_icon = ctk.CTkLabel(
+            subtitle_label_frame,
+            text="❔",
+            font=self.default_font,
+            cursor="hand2",
+            width=20,
+        )
         self.help_icon.pack(side="left", padx=(0, 5))
         # 文字标签
-        self.subtitle_label = ctk.CTkLabel(subtitle_label_frame, text="已有字幕：", anchor="e", font=self.default_font)
+        self.subtitle_label = ctk.CTkLabel(
+            subtitle_label_frame, text="已有字幕：", anchor="e", font=self.default_font
+        )
         self.subtitle_label.pack(side="left")
         # 输入框和按钮
-        self.subtitle_entry = ctk.CTkEntry(self.left_frame, font=self.default_font, placeholder_text="除非使用只对齐模式，该项目选填")
+        self.subtitle_entry = ctk.CTkEntry(
+            self.left_frame,
+            font=self.default_font,
+            placeholder_text="除非使用只对齐模式，该项目选填",
+        )
         self.subtitle_entry.grid(row=row, column=1, padx=5, pady=5, sticky="ew")
-        self.subtitle_btn = ctk.CTkButton(self.left_frame, text="浏览", width=80, font=self.button_font, command=self.browse_subtitle)
+        self.subtitle_btn = ctk.CTkButton(
+            self.left_frame,
+            text="浏览",
+            width=80,
+            font=self.button_font,
+            command=self.browse_subtitle,
+        )
         self.subtitle_btn.grid(row=row, column=2, padx=5, pady=5)
 
         # 添加 Tooltip
@@ -274,16 +407,32 @@ class App(ctk.CTk):
         row += 1
 
         # 输出名称
-        self.name_label = ctk.CTkLabel(self.left_frame, text="输出名称：", anchor="e", width=100, font=self.default_font)
+        self.name_label = ctk.CTkLabel(
+            self.left_frame,
+            text="输出名称：",
+            anchor="e",
+            width=100,
+            font=self.default_font,
+        )
         self.name_label.grid(row=row, column=0, padx=5, pady=5, sticky="e")
         self.name_entry = ctk.CTkEntry(self.left_frame, font=self.default_font)
-        self.name_entry.grid(row=row, column=1, columnspan=2, padx=5, pady=5, sticky="ew")
+        self.name_entry.grid(
+            row=row, column=1, columnspan=2, padx=5, pady=5, sticky="ew"
+        )
         row += 1
 
         # 输出格式
-        self.type_label = ctk.CTkLabel(self.left_frame, text="输出格式：", anchor="e", width=100, font=self.default_font)
+        self.type_label = ctk.CTkLabel(
+            self.left_frame,
+            text="输出格式：",
+            anchor="e",
+            width=100,
+            font=self.default_font,
+        )
         self.type_label.grid(row=row, column=0, padx=5, pady=5, sticky="e")
-        self.type_menu = ctk.CTkOptionMenu(self.left_frame, values=["srt", "lrc"], width=120, font=self.default_font)
+        self.type_menu = ctk.CTkOptionMenu(
+            self.left_frame, values=["srt", "lrc"], width=120, font=self.default_font
+        )
         self.type_menu.grid(row=row, column=1, padx=5, pady=5, sticky="w")
         self.type_menu.set("srt")
         row += 1
@@ -294,9 +443,11 @@ class App(ctk.CTk):
             self.left_frame,
             text="预处理台本（删除空行和方括号标识）",
             variable=self.preprocess_var,
-            font=self.default_font
+            font=self.default_font,
         )
-        self.preprocess_check.grid(row=row, column=0, columnspan=3, padx=5, pady=10, sticky="w")
+        self.preprocess_check.grid(
+            row=row, column=0, columnspan=3, padx=5, pady=10, sticky="w"
+        )
         row += 1
 
         # 短句模式选项
@@ -305,39 +456,58 @@ class App(ctk.CTk):
             self.left_frame,
             text="短句模式（按标点分割长句，生成更精确的字幕）",
             variable=self.short_sentences_var,
-            font=self.default_font
+            font=self.default_font,
         )
-        self.short_sentences_check.grid(row=row, column=0, columnspan=3, padx=5, pady=10, sticky="w")
+        self.short_sentences_check.grid(
+            row=row, column=0, columnspan=3, padx=5, pady=10, sticky="w"
+        )
         # 绑定事件：当字幕文件变化时，动态启用/禁用短句模式复选框
         self.subtitle_entry.bind("<KeyRelease>", self.on_subtitle_change)
         self.on_subtitle_change()  # 初始状态
 
         row += 1
         # 开始按钮
-        self.start_btn = ctk.CTkButton(self.left_frame, text="开始处理", width=150, height=35, font=self.button_font, command=self.start_processing)
+        self.start_btn = ctk.CTkButton(
+            self.left_frame,
+            text="开始处理",
+            width=150,
+            height=35,
+            font=self.button_font,
+            command=self.start_processing,
+        )
         self.start_btn.grid(row=row, column=0, columnspan=3, padx=5, pady=10)
 
         # ---------- 右侧区域 ----------
         # 进度条区域
-        self.progress_label = ctk.CTkLabel(self.right_frame, text="处理进度：", anchor="w", font=self.default_font)
+        self.progress_label = ctk.CTkLabel(
+            self.right_frame, text="处理进度：", anchor="w", font=self.default_font
+        )
         self.progress_label.pack(pady=(5, 0), padx=10, anchor="w")
 
         self.progress_bar = ctk.CTkProgressBar(self.right_frame)
         self.progress_bar.pack(pady=5, padx=10, fill="x")
         self.progress_bar.set(0)
 
-        self.progress_text = ctk.CTkLabel(self.right_frame, text="0%", anchor="w", font=self.default_font)
+        self.progress_text = ctk.CTkLabel(
+            self.right_frame, text="0%", anchor="w", font=self.default_font
+        )
         self.progress_text.pack(pady=(0, 10), padx=10, anchor="w")
 
         # 日志区域
-        self.log_label = ctk.CTkLabel(self.right_frame, text="运行日志：", anchor="w", font=self.default_font)
+        self.log_label = ctk.CTkLabel(
+            self.right_frame, text="运行日志：", anchor="w", font=self.default_font
+        )
         self.log_label.pack(pady=(10, 0), padx=10, anchor="w")
 
-        self.log_text = ctk.CTkTextbox(self.right_frame, wrap="word", font=self.log_font)
+        self.log_text = ctk.CTkTextbox(
+            self.right_frame, wrap="word", font=self.log_font
+        )
         self.log_text.pack(pady=5, padx=10, fill="both", expand=True)
 
         # 启动后台线程
-        self.thread = threading.Thread(target=processing_thread, args=(self,), daemon=True)
+        self.thread = threading.Thread(
+            target=processing_thread, args=(self,), daemon=True
+        )
         self.thread.start()
 
         # 定时检查队列
@@ -348,14 +518,14 @@ class App(ctk.CTk):
 
         self.settings = load_config(self.config_path)
         if self.settings:
-            if self.settings.get('model'):
-                self.model_entry.insert(0, self.settings['model'])
-            if self.settings.get('lang'):
-                self.lang_combo.set(self.settings['lang'])
-            if self.settings.get('device'):
-                self.device_combo.set(self.settings['device'])
-            if self.settings.get('compute'):
-                self.compute_combo.set(self.settings['compute'])
+            if self.settings.get("model"):
+                self.model_entry.insert(0, self.settings["model"])
+            if self.settings.get("lang"):
+                self.lang_combo.set(self.settings["lang"])
+            if self.settings.get("device"):
+                self.device_combo.set(self.settings["device"])
+            if self.settings.get("compute"):
+                self.compute_combo.set(self.settings["compute"])
 
     def on_subtitle_change(self, event: Optional[tk.Event] = None) -> None:
         """
@@ -372,24 +542,32 @@ class App(ctk.CTk):
             self.short_sentences_check.configure(state="normal")
 
     def browse_audio(self) -> None:
-        initial_dir = os.path.dirname(self.audio_entry.get()) if self.audio_entry.get() else ''
-        path = open_file_dialog('audio', initial_dir)
+        initial_dir = (
+            os.path.dirname(self.audio_entry.get()) if self.audio_entry.get() else ""
+        )
+        path = open_file_dialog("audio", initial_dir)
         if path:
             path = os.path.abspath(path)
             self.audio_entry.delete(0, "end")
             self.audio_entry.insert(0, path)
 
     def browse_script(self) -> None:
-        initial_dir = os.path.dirname(self.script_entry.get()) if self.script_entry.get() else ''
-        path = open_file_dialog('script', initial_dir)
+        initial_dir = (
+            os.path.dirname(self.script_entry.get()) if self.script_entry.get() else ""
+        )
+        path = open_file_dialog("script", initial_dir)
         if path:
             path = os.path.abspath(path)
             self.script_entry.delete(0, "end")
             self.script_entry.insert(0, path)
 
     def browse_subtitle(self) -> None:
-        initial_dir = os.path.dirname(self.subtitle_entry.get()) if self.subtitle_entry.get() else ''
-        path = open_file_dialog('subtitle', initial_dir)
+        initial_dir = (
+            os.path.dirname(self.subtitle_entry.get())
+            if self.subtitle_entry.get()
+            else ""
+        )
+        path = open_file_dialog("subtitle", initial_dir)
         if path:
             path = os.path.abspath(path)
             self.subtitle_entry.delete(0, "end")
@@ -397,28 +575,46 @@ class App(ctk.CTk):
             self.on_subtitle_change()
 
     def browse_model(self) -> None:
-        initial_dir = self.model_entry.get() if self.model_entry.get() else ''
-        path = open_file_dialog('model', initial_dir)
+        initial_dir = self.model_entry.get() if self.model_entry.get() else ""
+        path = open_file_dialog("model", initial_dir)
         if path:
             path = os.path.abspath(path)
-            if not os.path.exists(os.path.join(path, 'model.bin')):
-                messagebox.showerror("错误", "模型路径无效，该路径下未找到 model.bin 文件。")
+            if not os.path.exists(os.path.join(path, "model.bin")):
+                messagebox.showerror(
+                    "错误", "模型路径无效，该路径下未找到 model.bin 文件。"
+                )
                 return
             self.model_entry.delete(0, "end")
             self.model_entry.insert(0, path)
 
     def start_processing(self) -> None:
         # 运行时清空日志
-        with open(self.log_path, 'w', encoding='utf-8') as f:
+        with open(self.log_path, "w", encoding="utf-8") as f:
             pass
         self.log_text.delete("1.0", "end")
-        audio = os.path.abspath(self.audio_entry.get()) if self.audio_entry.get().strip() else ''
-        script = os.path.abspath(self.script_entry.get()) if self.script_entry.get().strip() else ''
-        subtitle = os.path.abspath(self.subtitle_entry.get()) if self.subtitle_entry.get().strip() else ''
+        audio = (
+            os.path.abspath(self.audio_entry.get())
+            if self.audio_entry.get().strip()
+            else ""
+        )
+        script = (
+            os.path.abspath(self.script_entry.get())
+            if self.script_entry.get().strip()
+            else ""
+        )
+        subtitle = (
+            os.path.abspath(self.subtitle_entry.get())
+            if self.subtitle_entry.get().strip()
+            else ""
+        )
         name = self.name_entry.get()
         output_format = self.type_menu.get()
         preprocess = self.preprocess_var.get()
-        model_path = os.path.abspath(self.model_entry.get()) if self.model_entry.get().strip() else ''
+        model_path = (
+            os.path.abspath(self.model_entry.get())
+            if self.model_entry.get().strip()
+            else ""
+        )
         language = self.lang_combo.get()
         device = self.device_combo.get()
         compute_type = self.compute_combo.get()
@@ -436,7 +632,11 @@ class App(ctk.CTk):
         if not subtitle and not language:
             self.append_log("错误：请选择语言代码")
             return
-        if not subtitle and model_path and not os.path.exists(os.path.join(model_path, 'model.bin')):
+        if (
+            not subtitle
+            and model_path
+            and not os.path.exists(os.path.join(model_path, "model.bin"))
+        ):
             self.append_log("错误：模型路径无效，该路径下未找到 model.bin 文件。")
             return
 
@@ -450,8 +650,7 @@ class App(ctk.CTk):
         self.progress_text.configure(text="0%")
 
         # 打印配置信息到日志
-        logger.info(
-f"""
+        logger.info(f"""
 ========== 当前配置 ==========
 [Common] model: {model_path if not subtitle else '(只对齐模式，无需模型)'}
 [Common] lang: {language if not subtitle else '(只对齐模式，无需语言)'}
@@ -471,16 +670,44 @@ f"""
 输出格式： {output_format}
 预处理台本： {preprocess}
 短句模式： {short_sentences}
-============================="""
-        )
+=============================""")
         self.is_processing = True
         # 根据是否有字幕文件决定命令格式
         if subtitle:
             # 只对齐模式：传递字幕文件路径
-            cmd_queue.put(('start', audio, script, name, output_format, preprocess, model_path, language, device, compute_type, short_sentences, subtitle))
+            cmd_queue.put(
+                (
+                    "start",
+                    audio,
+                    script,
+                    name,
+                    output_format,
+                    preprocess,
+                    model_path,
+                    language,
+                    device,
+                    compute_type,
+                    short_sentences,
+                    subtitle,
+                )
+            )
         else:
             # 听写模式
-            cmd_queue.put(('start', audio, script, name, output_format, preprocess, model_path, language, device, compute_type, short_sentences))
+            cmd_queue.put(
+                (
+                    "start",
+                    audio,
+                    script,
+                    name,
+                    output_format,
+                    preprocess,
+                    model_path,
+                    language,
+                    device,
+                    compute_type,
+                    short_sentences,
+                )
+            )
 
     def append_log(self, msg: str) -> None:
         self.log_text.insert("end", msg + "\n")
@@ -495,8 +722,8 @@ f"""
                     msg = format_log_record(item)
                     self.append_log(msg)
                     try:
-                        with open(self.log_path, 'a', encoding='utf-8') as f:
-                            f.write(msg + '\n')
+                        with open(self.log_path, "a", encoding="utf-8") as f:
+                            f.write(msg + "\n")
                     except Exception:
                         pass
                 else:
@@ -518,13 +745,13 @@ f"""
         # 结果队列处理
         try:
             msg = result_queue.get_nowait()
-            if msg[0] == 'success':
+            if msg[0] == "success":
                 self.is_processing = False
                 self.append_log(f"成功生成字幕：{msg[1]}")
                 self.progress_bar.set(1.0)
                 self.progress_text.configure(text="100%")
                 messagebox.showinfo("完成", f"字幕已生成：{msg[1]}")
-            elif msg[0] == 'error':
+            elif msg[0] == "error":
                 self.is_processing = False
                 self.append_log(f"错误：{msg[1]}")
                 messagebox.showerror("错误", f"处理失败：{msg[1]}")
@@ -536,7 +763,9 @@ f"""
     def on_closing(self) -> None:
         self.stop_event.set()
         if self.is_processing:
-            result = messagebox.askyesno("确认退出", "正在处理中，强制退出可能导致字幕不完整。\n确定要退出吗？")
+            result = messagebox.askyesno(
+                "确认退出", "正在处理中，强制退出可能导致字幕不完整。\n确定要退出吗？"
+            )
             if not result:
                 return
             # 强制终止所有子进程（包括 director 启动的进程）
@@ -552,7 +781,8 @@ f"""
 
         os._exit(0)
 
-if __name__ == '__main__':
+
+if __name__ == "__main__":
     multiprocessing.freeze_support()
     app = App()
     app.mainloop()
