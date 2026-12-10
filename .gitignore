@@ -14,3 +14,4 @@ processor.py
 *.spec
 *.lrc
 *.srt
+*.report.json

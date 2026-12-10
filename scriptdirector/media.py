@@ -1,0 +1,74 @@
+from __future__ import annotations
+
+import os
+import shutil
+import subprocess
+
+from .logging_setup import logger
+
+VIDEO_EXTENSIONS = {
+    ".mp4",
+    ".mkv",
+    ".avi",
+    ".mov",
+    ".webm",
+    ".ts",
+    ".mts",
+    ".m2ts",
+    ".flv",
+    ".wmv",
+    ".3gp",
+    ".mpeg",
+}
+
+AUDIO_EXTENSIONS = {".wav", ".mp3", ".flac", ".m4a", ".ogg", ".aac"}
+
+
+def is_video_file(path: str) -> bool:
+    return os.path.splitext(path)[1].lower() in VIDEO_EXTENSIONS
+
+
+def is_audio_file(path: str) -> bool:
+    return os.path.splitext(path)[1].lower() in AUDIO_EXTENSIONS
+
+
+def find_ffmpeg() -> str | None:
+    base_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    local_exe = "ffmpeg.exe" if os.name == "nt" else "ffmpeg"
+    local_path = os.path.join(base_dir, "ffmpeg", local_exe)
+    if os.path.isfile(local_path):
+        return local_path
+    return shutil.which("ffmpeg")
+
+
+def extract_audio_from_video(
+    video_path: str, output_path: str, sample_rate: int = 16000
+) -> str:
+    ffmpeg_path = find_ffmpeg()
+    if ffmpeg_path is None:
+        raise RuntimeError(
+            "未找到 ffmpeg。请将 ffmpeg 放入项目根目录的 ffmpeg/ 文件夹，"
+            "或将其添加到系统 PATH 环境变量中。"
+        )
+    command = [
+        ffmpeg_path,
+        "-y",
+        "-i",
+        video_path,
+        "-vn",
+        "-acodec",
+        "pcm_s16le",
+        "-ar",
+        str(sample_rate),
+        "-ac",
+        "1",
+        output_path,
+    ]
+    logger.info(f"正在从视频提取音频: {os.path.basename(video_path)}")
+    result = subprocess.run(command, capture_output=True, text=True)
+    if result.returncode != 0:
+        raise RuntimeError(f"ffmpeg 音频提取失败: {result.stderr.strip()}")
+    if not os.path.exists(output_path):
+        raise RuntimeError(f"ffmpeg 未生成输出文件: {output_path}")
+    logger.info(f"音频提取完成: {output_path}")
+    return output_path

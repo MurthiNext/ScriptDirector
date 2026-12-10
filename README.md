@@ -1,224 +1,129 @@
-# Script Director 台本转字幕
+# Script Director 台本校正 ASR
+
 <div align=left>
    <img src="https://img.shields.io/github/v/release/MurthiNext/ScriptDirector">
-   <img src="https://img.shields.io/badge/python-3.9%2B-blue">
+   <img src="https://img.shields.io/badge/python-3.11%2B-blue">
    <img src="https://img.shields.io/github/license/MurthiNext/ScriptDirector">
    <img src="https://img.shields.io/github/downloads/MurthiNext/ScriptDirector/total">
    <img src="https://img.shields.io/github/stars/MurthiNext/ScriptDirector">
 </div>
 
-### Script Director 是一个将音频文件与台本（文本）自动对齐，生成带时间戳字幕的工具。它利用 **Faster Whisper / Stable Whisper** 进行语音识别，并通过 **Needleman-Wunsch** 风格的动态规划算法将识别结果与台本句子精确匹配，即使识别结果与台本不完全一致也能智能插值，确保每一句台本都有准确的时间码。
+Script Director 用一份参考台本校正 ASR 结果：台本负责给出正确文案，ASR 负责给出分段与时间轴。程序会先清洗台本中的标题、场外提示、括号注音等非朗读内容，再把台本与 ASR 文本做字符级对齐，最后按 ASR 分段输出校正后的字幕。
 
-## 特性
+## 下载与安装
 
-- 🎙️ 基于 Stable Whisper 的高质量语音识别，支持单词级时间戳
-- 📄 支持日语（`ja`）、中文（`zh`）、英文（`en`）等多语言台本分割（使用 `pysbd` 或标点符号）
-- 🔗 **智能句子对齐**：采用增强的 Needleman-Wunsch 算法，预计算相似度矩阵，使用 NumPy 优化内存，允许一个台本句子匹配连续多个单词片段
-- ✂️ **短句模式**：按标点符号（句号、问号、感叹号等）将长句拆分为更短的句子，生成更精确的字幕（适合台词密集场景）
-- 🔄 **只对齐模式**：可直接将已有字幕文件（SRT/LRC）与台本重新对齐，无需再次语音识别，节省时间
-- ⚙️ **命令行界面（CLI）** 和配置文件支持，方便重复使用
-- 🖥️ **图形化界面（GUI）**（基于 customtkinter），提供实时进度条、日志显示和帮助提示
-- 🎛️ **高级参数可配置**：通过配置文件调整对齐惩罚、相似度偏移、默认时长、束搜索宽度、VAD（语音活动检测）等，适应不同场景
-- 📊 **实时进度反馈**：听写阶段和对齐阶段均有进度显示，CLI 使用 tqdm，GUI 使用进度条
-- 🧩 **模块化设计**：`director.py` 为核心，`only_align.py` 处理只对齐，`just_utils.py` 提供公共工具，`main_logger.py` 统一管理多进程日志
-- 🎬 **视频输入支持**：直接输入视频文件（MP4、MKV、AVI、MOV 等），自动提取音频后继续处理
+从 [Releases](https://github.com/MurthiNext/ScriptDirector/releases/latest) 获取发布包，按需选择版本：
 
-## 安装
+| 版本 | 适合 | 体积 |
+| --- | --- | --- |
+| `lite` | 已有 ASR 文件（SRT / LRC / 词级 JSON），只做台本校正 | 约 100 MB |
+| `full-cuXXX` | 需要内置 Whisper 转录音频/视频（CPU 或 NVIDIA GPU） | 约 2 GB，7z 分卷 |
 
-### 依赖
-- Python 3.9+, 3.12.10-
-- NVIDIA CUDA Toolkit 12.9（若使用 CUDA 计算）
-- ffmpeg（仅视频输入需要；可放入项目 `ffmpeg/` 目录或系统 PATH）
-- 第三方 Python 库（见 `requirements.txt`）
+- full 是 7z 分卷（`.001` / `.002` / …），下载全部卷后用 7-Zip 解压 `.001`。
+- lite 不含 Whisper：界面会禁用模型相关选项，音频/视频输入必须搭配 ASR 文件。
+- 配置文件 `config.ini` 与日志 `log.log` 固定生成在程序目录（exe 同级），不受启动时工作目录影响。
+- 下载后可用 Release 附带的 `SHA256SUMS.txt` 校验完整性。
 
-### 安装步骤
-1. 克隆或下载本项目。
-2. 安装依赖：
-   ```bash
-   pip install -r requirements.txt
-   ```
-3. 下载 Faster Whisper 模型并解压到本地目录。
+### ffmpeg (full)
 
-#### 以下列出主流 Faster Whisper 模型的下载地址。
-* 快上加快
-   * [Faster Whisper Large V3 Turbo](https://huggingface.co/deepdml/faster-whisper-large-v3-turbo-ct2)
-* 极致精度 
-   * [Faster Whisper Large V3](https://huggingface.co/Systran/faster-whisper-large-v3)
-   * [Faster Whisper Large V2](https://huggingface.co/Systran/faster-whisper-large-v2)
-* 性能取舍
-   * [Faster Whisper Medium](https://huggingface.co/Systran/faster-whisper-medium)
-   * [Faster Whisper Small](https://huggingface.co/Systran/faster-whisper-small)
-   * [Faster Whisper Tiny](https://huggingface.co/Systran/faster-whisper-tiny)
+处理视频输入时需要 ffmpeg，程序按以下优先级查找：程序目录 `ffmpeg/` → 打包内部目录 → 系统 PATH。把 `ffmpeg.exe` 放进程序同级 `ffmpeg/` 文件夹即可；lite 只处理已有 ASR 文件，无需 ffmpeg。
 
-以上超链接均指向 [Huggingface](https://huggingface.co/)，若你身处中国大陆无法访问，可尝试使用 [HF-Mirror](https://hf-mirror.com/) 此镜像网站。
+### 模型 (full)
 
-## 使用方法
+模型不随包分发，自行下载并解压：
 
-Script Director 提供两种使用方式：**命令行工具** `cli.py` 和 **图形界面** `gui.py`。
+- 速度优先：[faster-whisper-large-v3-turbo](https://huggingface.co/deepdml/faster-whisper-large-v3-turbo-ct2)
+- 精度优先：[faster-whisper-large-v3](https://huggingface.co/Systran/faster-whisper-large-v3)
+- 其他尺寸：[Systran/faster-whisper-*](https://huggingface.co/Systran)
 
-若你使用打包好的 Release 版本，以下内容的 `python cli.py` 均可替换为 `.\cli.exe`。
+中国大陆可尝试 [HF-Mirror](https://hf-mirror.com/)。
 
-### 1. 命令行工具（CLI）
+把模型文件夹放到程序同级目录后，在 `config.ini` 中写相对路径即可（相对路径始终按程序目录解析）；也可以在 GUI 中用“浏览”直接选择模型文件夹：
 
-CLI 支持子命令，便于配置和处理。
-
-#### 首次运行配置
-首次使用需通过 `init` 命令创建配置文件 `config.ini`：
-```bash
-python cli.py init
-```
-按照提示输入：
-- **Faster Whisper 本地模型路径**：模型文件夹的路径（如 `./faster-whisper-large-v3`）
-- **台本与音频所使用的语言代码**：例如 `ja`（日语）、`zh`（中文）、`en`（英文）
-- **设备类型**：`cuda` 或 `cpu`
-- **计算类型**：`float16`（GPU）、`int8`（CPU）等
-
-**高级参数（可选）**：在初始化过程中，还可以设置以下高级参数（直接回车跳过则使用默认值）：
-- `gap_penalty`：对齐惩罚值，默认 `-10`
-- `similarity_offset`：相似度偏移，默认 `50`
-- `default_duration`：默认字幕时长（秒），默认 `5.0`
-- `max_combine`：最大合并片段数，默认 `20`
-- `beam_size`：束搜索宽度，默认 `5`
-- `vad_filter`：启用语音活动检测，默认 `False`
-- `vad_parameters`：VAD 参数（JSON 格式），默认 `{}`
-
-这些参数会自动写入配置文件的 `[advanced]` 节，便于后续调优。
-
-#### 修改配置
-如需修改配置项，可使用 `config` 命令：
-```bash
-python cli.py config model=/new/model/path
-python cli.py config lang=en
-```
-支持修改的键（包括高级参数）：`model`, `lang`, `device`, `compute`, `gap_penalty`, `similarity_offset`, `default_duration`, `max_combine`, `beam_size`, `vad_filter`, `vad_parameters`。
-
-#### 处理音频与台本（听写模式）
-使用 `process` 命令生成字幕：
-```bash
-python cli.py process "音频文件路径,台本文件路径" [-t srt|lrc] [-n 自定义名称] [-p] [-s]
-```
-- 参数 `INPUT_STR` 必须用英文逗号分隔两个文件路径，程序会自动识别音频/视频文件和台本文件（台本文件扩展名需为 `.txt`，音频/视频文件支持常见格式，视频将自动提取音频轨）。
-- `-t, --type`：输出格式，可选 `srt` 或 `lrc`，默认为 `srt`。
-- `-n, --name`：自定义输出文件名（不含扩展名），默认与音频文件同名。
-- `-p, --preprocess`：启用台本预处理，自动删除空行和方括号内容。
-- `-s, --shorter`：启用短句模式（按标点分割长句，生成更精确的字幕）。
-
-**进度反馈**：
-- 听写阶段（0-80%）：由 Stable Whisper 内部进度回调驱动，无额外进度条（避免干扰）。
-- 对齐阶段（80-99%）：使用 `tqdm` 显示进度条，实时反映动态规划进度。
-- 收尾阶段（99-100%）：将字幕保存到文件，完成台本转字幕工作。
-
-**示例**：
-```bash
-# 基本用法
-python cli.py process "meeting.wav,transcript.txt" -t lrc -n meeting_lyrics
-
-# 启用预处理和短句模式
-python cli.py process "audio.mp3,script.txt" -t srt -p -s
-```
-输出文件将保存在音频文件所在目录，名为 `meeting_lyrics.lrc` 或 `audio.srt`。
-
-#### 只对齐模式（无需语音识别）
-如果你已经有一份字幕文件（SRT/LRC），只想用它和台本重新对齐（例如修正时间轴或格式转换），可以直接将字幕文件作为第二个输入：
-```bash
-python cli.py process "台本文件.txt,已有字幕.srt" [-t srt|lrc] [-n 自定义名称] [-p]
-```
-此时程序不会启动语音识别，而是将已有字幕的每句时间戳与台本句子进行动态规划对齐，生成新字幕。注意：只对齐模式下 `-s/--shorter` 选项无效（因为已有字幕通常没有单词级时间戳），程序会自动忽略并给出警告。
-
-**典型应用场景**：
-- 修正自动生成字幕的时间轴（使用更精确的台本）
-- 将 SRT 格式转换为 LRC 格式，同时重新对齐
-- 合并多个字幕文件或调整台词分段
-
-**示例**：
-```bash
-# 将现有 SRT 字幕与台本重新对齐，输出 LRC
-python cli.py process "script.txt,old_subtitle.srt" -t lrc -n aligned
+```ini
+[common]
+model = ./faster-whisper-large-v3-turbo
 ```
 
-### 2. 图形界面（GUI）
+CUDA 运行库已随 full 包附带；如遇 CUDA 相关报错，可将 `device` 改为 `cpu`。
 
-如果你更喜欢可视化操作，可以直接运行图形界面：
+## 从源码运行与构建
+
+- Python 3.11+（当前开发环境为 3.12）
+- 开发环境依赖见 `requirements.txt`；构建发布包用下述分文件：
+
 ```bash
-python gui.py
+python -m venv .venv
+.venv\Scripts\activate
+pip install -r requirements.txt
 ```
-界面采用左右分屏布局：
-- **左侧**：配置与输入区域，包括模型路径、语言代码、设备类型、计算类型、音频/台本文件选择、**可选的已有字幕文件**（带有 ❔ 帮助提示）、输出名称、输出格式、预处理选项、短句模式选项以及开始按钮。
-- **右侧**：上方为进度条（实时显示处理进度），下方为运行日志区域（实时显示所有日志输出）。
 
-**操作步骤**：
-1. 选择本地 Faster Whisper 模型文件夹（听写模式需要；只对齐模式不需要模型，但可以留空）
-2. 选择音频文件（支持 .wav, .mp3, .flac, .m4a 等）—— **如果提供了已有字幕文件，则音频文件可留空**
-3. 选择台本文件（UTF-8 编码的 .txt 文件）
-4. （可选）选择已有字幕文件（.srt 或 .lrc），此时程序将进入只对齐模式
-5. （可选）指定输出文件名（不含扩展名）
-6. 选择输出格式（SRT 或 LRC）
-7. 勾选“预处理台本”可自动清理空行和方括号标识
-8. 勾选“短句模式”可按标点将长句拆分为短句（**注意**：只对齐模式下此选项会自动禁用并灰显）
-9. 点击“开始处理”，实时查看进度和日志，处理完成后弹出提示
+构建发布包（产物输出到 `dist/`，full 自动按 1.9 GiB 分卷并生成校验和）：
 
-关闭窗口时会弹出确认框，若正在处理则询问是否强制退出，确保子进程被终止。
+```bash
+python build.py lite
+python build.py full
+```
+
+- lite 建议在只装了 `requirements-lite.txt` 的干净环境中构建，`build.py` 会用 excludes 排除整个 ASR 栈。
+- 推送 `v*` 标签会触发 GitHub Actions 自动构建两个变体并发布 Release。
+
+## 对齐与校正流程
+
+```text
+台本 ──清洗──> 台词行（display / spoken）
+ASR  ──归一化──> 字符序列 + 分段边界
+                  │
+                  ├─ 全局字符级对齐（定位大致对应关系）
+                  ├─ 按台本行 / ASR 段分组（避免跨句漂移）
+                  ├─ 组内局部对齐 + 边界修正
+                  ├─ 按 ASR 分段重组文本
+                  └─ 时间轴约束 + 输出 SRT/LRC + 报告
+```
+
+关键点：
+
+- 匹配使用 `spoken`（去掉标点、符号、注音、场外提示后的可朗读文本），输出使用 `display`（清洗后的台本台词）。
+- 字符级对齐基于 `rapidfuzz.distance.Levenshtein.opcodes`，对日语汉字/假名混写、ASR 同音错误有较好容忍度。
+- 台本行与 ASR 段先建立分组，再在组内对齐，避免一句台本跨到很远的 ASR 段落。
+- ASR 中多出来的句子会作为 `insert` 保留；台本中缺失的短句会按配置插入到相邻 ASR 段。
+- 无法匹配的 ASR 段保留原文，状态记为 `unmatched`，不会强行替换成无关台本。
 
 ## 配置说明
 
-`config.ini` 文件包含两个节：`[common]` 和 `[advanced]`。
-
-### `[common]` 节（听写模式必填，只对齐模式可忽略）
 ```ini
 [common]
-model = D:/models/faster-whisper-large-v3
-lang = ja
-device = cuda
-compute = float16
-```
-- `model`：Faster Whisper 模型文件夹路径
-- `lang`：语言代码（支持 `ja`, `zh`, `en`, `ko`, `fr`, `de` 等）
-- `device`：计算设备 `cuda` 或 `cpu`
-- `compute`：计算精度，常用 `float16`（GPU）或 `int8`（CPU）
+model = ./faster-whisper-large-v3-turbo # Faster Whisper 模型文件夹，相对路径按程序目录解析
+lang = ja # 语言代码，如 `ja`、`zh`、`en`
+device = cuda # `cuda` 或 `cpu`
+compute = float16 # `float16`、`int8` 等
 
-### `[advanced]` 节（可选）
-```ini
 [advanced]
-gap_penalty = -10
-similarity_offset = 50
-default_duration = 5.0
-max_combine = 20
-beam_size = 5
-vad_filter = False
-vad_parameters = {}
+beam_size = 5 # 束搜索宽度
+vad_filter = False # Whisper VAD 设置
+vad_parameters = {} # Whisper VAD 设置
+default_duration = 5.0 # 插值或 LRC 末尾字幕的默认时长
+min_segment_coverage = 0.35 # ASR 段被台本覆盖的最低比例，低于该值保留原 ASR
+min_segment_similarity = 0.3 # ASR 段与台本片段的相似度门槛
+min_line_coverage = 0.35 # 台本行被视为“未对齐”的门槛
+min_line_similarity = 0.3 # # 台本行被视为“未对齐”的门槛
+max_insert_chars = 12 # 允许补入 ASR 段的台本缺失字符数上限
+min_duration = 0.2 # 字幕最小时长（秒）
+max_duration = 12.0 # 字幕最大时长（秒）
+boundary_snap_chars = 2 # 组内切分时向标点/行边界吸附的最大字符距离
 ```
-- `gap_penalty`：序列对齐时的插入/删除惩罚值，负值，绝对值越大惩罚越重，影响匹配粒度。
-- `similarity_offset`：相似度得分偏移量（原始相似度减去该值），用于将相似度得分映射到 DP 表的匹配得分，值越大匹配门槛越高。
-- `default_duration`：当无法从 Whisper 结果中获取时间时，为未匹配句子分配的默认时长（秒）。
-- `max_combine`：限制一句台本最多合并的 Whisper 片段数（包括单词或字幕段）。
-- `beam_size`：束搜索宽度，影响识别速度和准确度，值越大越慢但越准。
-- `vad_filter`：启用语音活动检测（Voice Activity Detection），可过滤非语音段，提高识别效率。
-- `vad_parameters`：VAD 参数，JSON 格式，可自定义阈值等（默认为空，使用 Faster Whisper 内置参数）。
 
-如果配置文件中缺少 `[advanced]` 节或某项参数，程序会使用默认值，不会报错。
+## 已知限制
 
-## 项目结构
-- `director.py`：核心模块，包含语音识别、增强版句子对齐（NumPy 优化、预计算相似度矩阵）、时间戳映射、字幕保存等功能。
-- `cli.py`：命令行入口，处理参数、配置文件并调用 `director.direct_it` 或 `only_align.align_it`。
-- `gui.py`：图形化界面入口，基于 customtkinter 实现，包含进度条、日志显示和帮助提示。
-- `only_align.py`：只对齐模式专用模块，负责解析已有字幕文件并与台本重新对齐。
-- `just_utils.py`：公共工具模块，提供配置加载、日志映射、时间格式化、字幕保存、进程管理、台本清洗、时间轴插值等功能。
-- `main_logger.py`：日志管理模块，提供全局单例 logger，支持主进程输出到控制台/文件/队列，子进程仅发送队列（避免多进程冲突）。
-
-## 注意事项
-- 音频格式支持取决于 Faster Whisper（常见格式如 `wav`, `mp3`, `m4a` 等）。音频由内置的 PyAV 解码，无需单独安装 ffmpeg。
-- **视频输入**：支持 MP4、MKV、AVI、MOV 等常见视频格式。处理视频文件时需要 **ffmpeg**，程序按以下顺序查找：项目 `ffmpeg/` 目录 → 系统 PATH。如未找到会提示安装。可将 ffmpeg 放入项目根目录的 `ffmpeg/` 文件夹下（详见 `ffmpeg/README.md`，若为打包版本，则为 `_internal/ffmpeg/`）。
-- 台本文件需为 UTF-8 编码的纯文本。
-- 预处理功能会删除行首的方括号标识（如 `[人名]` 或 `【动作】`），但保留句子内部的方括号（如 `他说[笑]`）。
-- **短句模式**：启用后会按标点符号（句号、问号、感叹号、顿号等）将长句切分为短句，适合台词间隔明显的场景；但注意这会增加字幕条数，且需要 Whisper 提供**单词级时间戳**才能获得较好的效果。只对齐模式下因缺少单词级时间戳，短句模式自动禁用。
-- **只对齐模式**：当提供已有字幕文件（.srt 或 .lrc）时，程序自动跳过语音识别，直接对齐台本和字幕文本。此模式下短句模式无效，程序会自动禁用并给出警告。只对齐模式同样支持预处理和自定义输出格式。
-- **日志系统**：主进程可同时输出到控制台、文件和队列（用于 GUI）；子进程仅将日志发送到队列，由主进程统一处理，避免文件写入冲突和无限循环。
-- 如果 Whisper 识别结果与台本差异较大，可尝试调整 `[advanced]` 中的 `gap_penalty` 和 `similarity_offset` 参数，以获得更佳的对齐效果。
-- 关闭 GUI 窗口时会强制终止所有子进程（包括 Faster Whisper 识别进程），确保程序完全退出。
-- 多进程隔离机制可防止 Faster Whisper 底层崩溃导致主程序异常退出。
+- 字符级对齐不是强制对齐；时间轴仍来自 ASR 分段，不会重新做声学对齐。
+- 对完全无关的台本/ASR，程序会保留大量原 ASR 段并在报告中标记，而不是产生错误替换。
+- 台本需要 UTF-8 编码；带 BOM 或 cp932 的常见字幕会尝试自动解码。
+- LRC 只保存开始时间，结束时间由相邻条目推断。
+- 输出模式为 `asr` 时，字幕条数由 ASR 分段决定；如果原 ASR 断句很差，可改用 `--mode script` 或先修正 ASR 分段。
 
 ## 许可证
-* 本项目采用 **MIT 许可证**。详情请参阅 [LICENSE](LICENSE) 文件。
+
+[MIT License](LICENSE)
 
 ---
 
