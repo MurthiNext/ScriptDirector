@@ -9,9 +9,11 @@ from typing import Optional
 import click
 from tqdm import tqdm
 
+from .asr import transcription_supported
 from .config import Settings, load_config, save_config
 from .logging_setup import logger, setup_logging
 from .media import is_audio_file, is_video_file
+from .paths import app_path
 from .pipeline import PipelineRequest, run_pipeline
 
 _COMMON_KEYS = {"model", "lang", "device", "compute"}
@@ -55,7 +57,7 @@ def help_command(command_name: Optional[str] = None) -> None:
 
 @cli.command(name="init", short_help="初始化配置文件。")
 def init_config() -> None:
-    config_path = os.path.abspath("config.ini")
+    config_path = app_path("config.ini")
     if os.path.exists(config_path):
         overwrite = input("配置文件已存在，是否覆盖？(y/n): ").strip().lower()
         if overwrite != "y":
@@ -104,7 +106,7 @@ def _convert_value(name: str, value: str, default):
 @cli.command(name="config", short_help="修改配置项，格式：key=value")
 @click.argument("key_value", type=str)
 def modify_config(key_value: str) -> None:
-    config_path = os.path.abspath("config.ini")
+    config_path = app_path("config.ini")
     if not os.path.exists(config_path):
         raise click.ClickException("配置文件不存在，请先运行 init 命令。")
     if "=" not in key_value:
@@ -207,10 +209,16 @@ def process_command(
     if asr_path and media_path:
         click.echo("同时提供了 ASR 文件和音频，将优先使用 ASR 文件。")
 
-    config_path = os.path.abspath("config.ini")
+    config_path = app_path("config.ini")
     settings = load_config(config_path)
-    if media_path and not asr_path and not settings.model:
-        raise click.ClickException("配置文件缺少模型路径，请先运行 init 命令。")
+    if media_path and not asr_path:
+        if not transcription_supported():
+            raise click.ClickException(
+                "当前构建未包含 Whisper 转录模块（lite 版）："
+                "请提供 ASR 文件，或到 GitHub Releases 下载 full 版。"
+            )
+        if not settings.model:
+            raise click.ClickException("配置文件缺少模型路径，请先运行 init 命令。")
 
     mode = mode.lower()
     if mode == "asr" and shorter:

@@ -11,8 +11,10 @@ from typing import Optional
 
 import customtkinter as ctk
 
+from scriptdirector.asr import transcription_supported
 from scriptdirector.config import load_config
 from scriptdirector.logging_setup import logger, setup_logging
+from scriptdirector.paths import app_path
 from scriptdirector.pipeline import PipelineRequest, run_pipeline
 from scriptdirector.process import kill_process_tree
 
@@ -85,6 +87,7 @@ def processing_thread(app: "App") -> None:
 
 class App(ctk.CTk):
     model_entry: ctk.CTkEntry
+    model_button: ctk.CTkButton
     audio_entry: ctk.CTkEntry
     script_entry: ctk.CTkEntry
     name_entry: ctk.CTkEntry
@@ -97,9 +100,10 @@ class App(ctk.CTk):
         self.geometry("1400x760")
         self.resizable(False, False)
 
-        self.config_path = os.path.abspath("config.ini")
-        self.log_path = os.path.abspath("log.log")
+        self.config_path = app_path("config.ini")
+        self.log_path = app_path("log.log")
         self.settings = load_config(self.config_path)
+        self.asr_available = transcription_supported()
 
         setup_logging(
             console=False,
@@ -280,6 +284,20 @@ class App(ctk.CTk):
         self.on_mode_change()
         self._load_settings()
 
+        if not self.asr_available:
+            self._set_transcription_state("disabled")
+            self.model_entry.configure(placeholder_text="lite 版不含转录，无需模型")
+            self.append_log(
+                "提示：当前 lite 构建未包含 Whisper 转录，"
+                "音频/视频输入需提供 ASR 文件。"
+            )
+
+    def _set_transcription_state(self, state: str) -> None:
+        self.model_entry.configure(state=state)
+        self.model_button.configure(state=state)
+        self.device_menu.configure(state=state)
+        self.compute_menu.configure(state=state)
+
     def _add_entry_row(self, row, label_text, attribute, command, is_dir=False):
         label = ctk.CTkLabel(
             self.left_frame,
@@ -300,6 +318,7 @@ class App(ctk.CTk):
                 command=command,
             )
             button.grid(row=row, column=2, padx=5, pady=5)
+            setattr(self, f"{attribute}_button", button)
         setattr(self, f"{attribute}_entry", entry)
         return row + 1
 
@@ -423,12 +442,23 @@ class App(ctk.CTk):
         if not subtitle and not audio:
             self.append_log("错误：请填写音频/视频文件或 ASR 文件")
             return
-        if not subtitle and not model_path:
-            self.append_log("错误：听写模式需要模型路径")
-            return
-        if not subtitle and not os.path.exists(os.path.join(model_path, "model.bin")):
-            self.append_log("错误：模型路径无效，该路径下未找到 model.bin 文件。")
-            return
+        if not subtitle:
+            if not self.asr_available:
+                message = (
+                    "当前 lite 构建未包含 Whisper 转录模块。\n"
+                    "请提供 ASR 文件（SRT / LRC / JSON），或到 GitHub Releases 下载 full 版。"
+                )
+                self.append_log(
+                    "错误：lite 构建不支持内置转录，请提供 ASR 文件或改用 full 版。"
+                )
+                messagebox.showwarning("lite 版本", message)
+                return
+            if not model_path:
+                self.append_log("错误：听写模式需要模型路径")
+                return
+            if not os.path.exists(os.path.join(model_path, "model.bin")):
+                self.append_log("错误：模型路径无效，该路径下未找到 model.bin 文件。")
+                return
 
         source = subtitle or audio
         output_dir = os.path.dirname(source)

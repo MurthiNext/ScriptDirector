@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import importlib.util
 import multiprocessing
 import queue
 import traceback
@@ -8,11 +9,25 @@ from typing import Optional
 from .config import Settings
 from .logging_setup import logger, setup_logging, setup_subprocess_logging
 from .media import ensure_ffmpeg_in_path
+from .paths import resolve_app_path
 from .process import kill_process_tree
 from .types import AsrSegment, Word
 
 PROGRESS_TRANSCRIBE_MAX = 80
 PROCESS_EXIT_TIMEOUT = 10
+
+ASR_MODULES = ("stable_whisper", "faster_whisper")
+
+
+def transcription_supported() -> bool:
+    """检测当前环境是否包含 Whisper 转录模块（lite 构建不含）。"""
+    for module in ASR_MODULES:
+        try:
+            if importlib.util.find_spec(module) is None:
+                return False
+        except (ImportError, ValueError):
+            return False
+    return True
 
 
 def _transcribe_worker(
@@ -121,6 +136,7 @@ def transcribe_audio(
     model_path = model_path or settings.model
     if not model_path:
         raise ValueError("未配置 Whisper 模型路径。")
+    model_path = resolve_app_path(model_path)
 
     result_queue: multiprocessing.Queue = multiprocessing.Queue()
     process = multiprocessing.Process(

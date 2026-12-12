@@ -5,6 +5,7 @@ import shutil
 import subprocess
 
 from .logging_setup import logger
+from .paths import app_dir
 
 VIDEO_EXTENSIONS = {
     ".mp4",
@@ -33,11 +34,18 @@ def is_audio_file(path: str) -> bool:
 
 
 def find_ffmpeg() -> str | None:
-    base_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     local_exe = "ffmpeg.exe" if os.name == "nt" else "ffmpeg"
-    local_path = os.path.join(base_dir, "ffmpeg", local_exe)
-    if os.path.isfile(local_path):
-        return local_path
+    candidates = [os.path.join(app_dir(), "ffmpeg", local_exe)]
+    # 打包后 __file__ 位于 _internal 下，保留该查找位置以兼容旧包结构
+    legacy_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    legacy_path = os.path.join(legacy_dir, "ffmpeg", local_exe)
+    if os.path.normcase(os.path.normpath(legacy_path)) != os.path.normcase(
+        os.path.normpath(candidates[0])
+    ):
+        candidates.append(legacy_path)
+    for candidate in candidates:
+        if os.path.isfile(candidate):
+            return candidate
     return shutil.which("ffmpeg")
 
 

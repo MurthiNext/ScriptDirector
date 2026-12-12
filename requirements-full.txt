@@ -1,0 +1,12 @@
+# full 构建运行时依赖：lite 基础上加入 Whisper 转录栈。
+# stable-ts 硬依赖 torch/torchaudio/openai-whisper，
+# CUDA 版 torch 仅存在于 PyTorch 官方索引，需通过 extra-index-url 安装。
+-r requirements-lite.txt
+
+--extra-index-url https://download.pytorch.org/whl/cu129
+
+faster-whisper==1.2.1
+openai-whisper==20250625
+stable-ts==2.19.1
+torch==2.8.0+cu129
+torchaudio==2.8.0+cu129

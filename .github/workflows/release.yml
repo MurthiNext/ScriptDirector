@@ -1,0 +1,85 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+jobs:
+  build:
+    name: Build ${{ matrix.variant }}
+    runs-on: windows-latest
+    # 官方承诺的最低磁盘为 14GB；windows-latest（Server 2025）实际可用约 33GB，
+    # full 构建峰值（venv ~6GB + 产物 ~5.2GB + 分卷 ~2GB）约 16GB，尚有余量。
+    # 若未来镜像缩水导致磁盘不足，可改用当时仍有 D: 盘的 windows-2022，
+    # 或 larger runner（runs-on: windows-latest-large）。
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: [lite, full]
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --no-cache-dir -r requirements-${{ matrix.variant }}.txt
+          python -m pip install --no-cache-dir -r requirements-build.txt
+
+      - name: Run tests
+        run: python -m unittest discover -s tests -v
+
+      - name: Build package
+        run: python build.py ${{ matrix.variant }}
+
+      - name: Upload build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: package-${{ matrix.variant }}
+          path: |
+            dist/*.7z
+            dist/*.7z.[0-9][0-9][0-9]
+            dist/SHA256SUMS-*.txt
+          if-no-files-found: error
+          retention-days: 7
+
+  release:
+    name: Create release
+    needs: build
+    # 手动触发（workflow_dispatch）只构建不上传，便于测试发布流程
+    if: startsWith(github.ref, 'refs/tags/')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Merge checksums
+        run: |
+          cat dist/SHA256SUMS-*.txt > dist/SHA256SUMS.txt
+          rm dist/SHA256SUMS-*.txt
+
+      - name: Create release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist/*
+          generate_release_notes: true
+          body: |
+            ### 下载说明
+
+            | 资产 | 适合 |
+            | --- | --- |
+            | lite | 已有 ASR 文件（SRT / LRC / JSON），只做台本校正，无需模型 |
+            | full | 需要内置 Whisper 转录音频/视频（CPU 或 NVIDIA GPU） |
+
+            - full 为 7z 分卷（.001 / .002 / …），请下载全部卷后用 7-Zip 解压 .001。
+            - ffmpeg 与模型不随包分发，请按 README 引导自行准备。
+            - 下载后请用 SHA256SUMS.txt 校验文件完整性。

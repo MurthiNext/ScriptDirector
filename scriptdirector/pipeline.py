@@ -6,7 +6,7 @@ from dataclasses import dataclass, field
 from typing import Any, Optional
 
 from .align import align_and_correct
-from .asr import transcribe_audio
+from .asr import transcribe_audio, transcription_supported
 from .config import Settings
 from .logging_setup import logger
 from .media import extract_audio_from_video, is_video_file
@@ -93,6 +93,11 @@ def run_pipeline(request: PipelineRequest) -> CorrectionResult:
             total_duration = max(segment.end for segment in segments)
         _progress(request, PROGRESS_ALIGN_START)
     elif request.audio_path:
+        if not transcription_supported():
+            raise RuntimeError(
+                "当前构建未包含 Whisper 转录模块（lite 版）："
+                "请提供 ASR 文件，或到 GitHub Releases 下载 full 版。"
+            )
         audio_path = os.path.abspath(request.audio_path)
         if is_video_file(audio_path):
             logger.info(f"检测到视频文件，准备提取音频：{audio_path}")

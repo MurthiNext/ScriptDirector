@@ -1,0 +1,2 @@
+# 打包发布包（build.py）所需的构建依赖
+pyinstaller==6.21.0

@@ -1,0 +1,6 @@
+# lite 构建运行时依赖：台本清洗 + 对齐 + GUI/CLI，无 Whisper 转录
+click==8.4.2
+customtkinter==6.0.0
+psutil==7.2.2
+RapidFuzz==3.14.5
+tqdm==4.69.0

@@ -5,6 +5,8 @@ import multiprocessing
 import os
 from logging.handlers import QueueHandler
 
+from .paths import app_path
+
 _logger: logging.Logger | None = None
 
 
@@ -26,7 +28,7 @@ def setup_logging(
     console: bool = True,
     file: bool = True,
     log_queue: multiprocessing.Queue | None = None,
-    log_file: str = "log.log",
+    log_file: str | None = None,
     clear_existing: bool = True,
 ) -> logging.Logger:
     if clear_existing:
@@ -39,7 +41,9 @@ def setup_logging(
         logger.addHandler(stream_handler)
     if file:
         file_handler = logging.FileHandler(
-            os.path.abspath(log_file), mode="w", encoding="utf-8"
+            os.path.abspath(log_file if log_file else app_path("log.log")),
+            mode="w",
+            encoding="utf-8",
         )
         file_handler.setFormatter(_FORMATTER)
         logger.addHandler(file_handler)
