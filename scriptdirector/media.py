@@ -41,6 +41,24 @@ def find_ffmpeg() -> str | None:
     return shutil.which("ffmpeg")
 
 
+def ensure_ffmpeg_in_path() -> str | None:
+    ffmpeg_path = find_ffmpeg()
+    if ffmpeg_path is None:
+        return None
+
+    ffmpeg_dir = os.path.dirname(ffmpeg_path)
+    normalized_dir = os.path.normcase(os.path.normpath(ffmpeg_dir))
+    path_dirs = os.environ.get("PATH", "").split(os.pathsep)
+    if not any(
+        os.path.normcase(os.path.normpath(directory)) == normalized_dir
+        for directory in path_dirs
+        if directory
+    ):
+        os.environ["PATH"] = ffmpeg_dir + os.pathsep + os.environ.get("PATH", "")
+
+    return ffmpeg_path
+
+
 def extract_audio_from_video(
     video_path: str, output_path: str, sample_rate: int = 16000
 ) -> str:

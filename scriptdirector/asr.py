@@ -7,6 +7,7 @@ from typing import Optional
 
 from .config import Settings
 from .logging_setup import logger, setup_logging, setup_subprocess_logging
+from .media import ensure_ffmpeg_in_path
 from .process import kill_process_tree
 from .types import AsrSegment, Word
 
@@ -33,8 +34,10 @@ def _transcribe_worker(
             setup_subprocess_logging(log_queue)
         else:
             setup_logging(console=True, file=False, clear_existing=True)
+        ensure_ffmpeg_in_path()
 
         import stable_whisper
+        from faster_whisper import decode_audio
 
         def progress_callback(processed: float, total: float) -> None:
             if progress_queue is not None and total > 0:
@@ -48,8 +51,11 @@ def _transcribe_worker(
         )
         logger.info(f"模型加载完成：{model_path}")
 
+        # 提前用 PyAV 解码，避免 stable-ts 在静音对齐阶段调用外部 ffmpeg
+        audio = decode_audio(audio_path, sampling_rate=16000)
+
         result = model.transcribe(
-            audio_path,
+            audio,
             language=language,
             word_timestamps=True,
             beam_size=beam_size,
