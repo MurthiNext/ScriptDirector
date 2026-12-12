@@ -55,6 +55,26 @@ def _find_ffmpeg() -> Optional[str]:
     return None
 
 
+def ensure_ffmpeg_in_path() -> Optional[str]:
+    """
+    将本地 ffmpeg 所在目录加入 PATH，使依赖裸 ``ffmpeg`` 命令的第三方库也能找到它。
+    返回 ffmpeg 路径，未找到时返回 None。
+    """
+    ffmpeg_path = _find_ffmpeg()
+    if ffmpeg_path is None:
+        return None
+
+    ffmpeg_dir = os.path.dirname(ffmpeg_path)
+    normalized_dir = os.path.normcase(os.path.normpath(ffmpeg_dir))
+    path_dirs = os.environ.get("PATH", "").split(os.pathsep)
+    if not any(
+        os.path.normcase(os.path.normpath(d)) == normalized_dir for d in path_dirs if d
+    ):
+        os.environ["PATH"] = ffmpeg_dir + os.pathsep + os.environ.get("PATH", "")
+
+    return ffmpeg_path
+
+
 def extract_audio_from_video(
     video_path: str, output_path: str, sample_rate: int = 16000
 ) -> str:

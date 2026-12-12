@@ -8,10 +8,11 @@ import tempfile
 import numpy as np
 from typing import List, Tuple, Optional, Dict
 from rapidfuzz import fuzz
-from faster_whisper import WhisperModel
+from faster_whisper import WhisperModel, decode_audio
 from stable_whisper.result import WhisperResult
 
 from just_utils import (
+    ensure_ffmpeg_in_path,
     log_alignment_mapping,
     interpolate_timestamps,
     load_config,
@@ -355,10 +356,13 @@ def _transcribe_unified(
             progress = int((p / eta) * PROGRESS_TRANSCRIBE_MAX)
             progress_queue.put(progress)
 
+    # 提前用 PyAV 解码，避免 stable-ts 在静音对齐阶段调用外部 ffmpeg
+    audio = decode_audio(audio_path, sampling_rate=16000)
+
     # Stable Whisper为Faster Whisper重新封装了transcribe函数，新增了progress_callback与verbose参数。
     # 真正的transcribe函数位于stable_whisper.whisper_word_level.faster_whisper中。
     result: WhisperResult = model.transcribe(
-        audio_path,
+        audio,
         language=language,
         word_timestamps=True,
         beam_size=beam_size,
@@ -494,6 +498,7 @@ def _run_whisper_task(
             setup_subprocess_logging(log_queue)
         else:
             setup_logging(console=True, file=True, clear_existing=True)
+        ensure_ffmpeg_in_path()
         if settings is None:
             settings = {}
         beam_size = settings.get("beam_size", 5)

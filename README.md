@@ -28,7 +28,7 @@
 ### 依赖
 - Python 3.9+, 3.12.10-
 - NVIDIA CUDA Toolkit 12.9（若使用 CUDA 计算）
-- ffmpeg（需在系统 PATH 中）
+- ffmpeg（仅视频输入需要；可放入项目 `ffmpeg/` 目录或系统 PATH）
 - 第三方 Python 库（见 `requirements.txt`）
 
 ### 安装步骤
@@ -206,7 +206,7 @@ vad_parameters = {}
 - `main_logger.py`：日志管理模块，提供全局单例 logger，支持主进程输出到控制台/文件/队列，子进程仅发送队列（避免多进程冲突）。
 
 ## 注意事项
-- 音频格式支持取决于 Faster Whisper（常见格式如 `wav`, `mp3`, `m4a` 等）。
+- 音频格式支持取决于 Faster Whisper（常见格式如 `wav`, `mp3`, `m4a` 等）。音频由内置的 PyAV 解码，无需单独安装 ffmpeg。
 - **视频输入**：支持 MP4、MKV、AVI、MOV 等常见视频格式。处理视频文件时需要 **ffmpeg**，程序按以下顺序查找：项目 `ffmpeg/` 目录 → 系统 PATH。如未找到会提示安装。可将 ffmpeg 放入项目根目录的 `ffmpeg/` 文件夹下（详见 `ffmpeg/README.md`，若为打包版本，则为 `_internal/ffmpeg/`）。
 - 台本文件需为 UTF-8 编码的纯文本。
 - 预处理功能会删除行首的方括号标识（如 `[人名]` 或 `【动作】`），但保留句子内部的方括号（如 `他说[笑]`）。
