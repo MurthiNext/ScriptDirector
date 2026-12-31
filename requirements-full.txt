@@ -6,6 +6,7 @@
 --extra-index-url https://download.pytorch.org/whl/cu129
 
 faster-whisper==1.2.1
+av==18.0.0
 openai-whisper==20250625
 stable-ts==2.19.1
 torch==2.8.0+cu129
