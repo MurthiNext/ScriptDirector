@@ -30,7 +30,7 @@ class PipelineRequest:
     short_sentences: bool = False
     report_path: str = ""
     settings: Settings = field(default_factory=Settings)
-    verbose: bool = True
+    verbose: Optional[bool] = True
     log_queue: Optional[Any] = None
     progress_queue: Optional[Any] = None
 

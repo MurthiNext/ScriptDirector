@@ -2,7 +2,9 @@ from __future__ import annotations
 
 import importlib.util
 import multiprocessing
+import os
 import queue
+import sys
 import traceback
 from typing import Optional
 
@@ -45,6 +47,13 @@ def _transcribe_worker(
     result_queue: multiprocessing.Queue,
 ) -> None:
     try:
+        # 窗口化打包的子进程没有控制台，stdout/stderr 为 None，
+        # 会导致 tqdm 等库写入失败
+        if sys.stdout is None:
+            sys.stdout = open(os.devnull, "w", encoding="utf-8")
+        if sys.stderr is None:
+            sys.stderr = open(os.devnull, "w", encoding="utf-8")
+
         if log_queue is not None:
             setup_subprocess_logging(log_queue)
         else:

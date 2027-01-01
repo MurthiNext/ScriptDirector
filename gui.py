@@ -484,7 +484,7 @@ class App(ctk.CTk):
             short_sentences=short_sentences,
             report_path=report_path,
             settings=settings,
-            verbose=False,
+            verbose=None,
             log_queue=log_queue,
             progress_queue=progress_queue,
         )
